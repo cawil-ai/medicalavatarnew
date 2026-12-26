@@ -1,3 +1,4 @@
+import { queryProvider } from '../../services/provider';
 import { useState, useEffect, memo } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, PointElement, LineElement, Tooltip, Legend, Filler } from 'chart.js';
@@ -30,7 +31,7 @@ export function HydrationPage() {
   const [goal, setGoal] = useState(2.5);
   const [lastLogged, setLastLogged] = useState<string | null>(null);
   const [docs, setDocs] = useState<any[]>([]);
-  const [weather, setWeather] = useState<{ temperature: number; humidity: number } | null>(null);
+  const [weatherAdjusted, setWeatherAdjusted] = useState(false);
 
   const getStartOfWeek = (date: Date) => {
   const d = new Date(date);
@@ -70,100 +71,32 @@ const getEndOfWeek = (start: Date) => {
   useEffect(() => {
     setMounted(true);
     loadTodayIntake();
+    let active = true;
+    async function updateGoal() {
+      const profile = await getUserProfile().catch(() => null);
+      if (!active || !profile) return;
+      setGoal(calculateHydrationGoal(profile));
+      const weather = await localWeather();
+      if (active && weather && Number.isFinite(weather.temperature) && Number.isFinite(weather.humidity)) {
+        setGoal(calculateHydrationGoal(profile, weather.temperature, weather.humidity));
+        setWeatherAdjusted(true);
+      }
+    }
+    void updateGoal();
+    return () => { active = false; };
   }, []);
-// useEffect(() => {
-//   const scheduleMidnightReset = () => {
-//     const now = new Date();
-
-//     const midnight = new Date();
-//     midnight.setHours(24, 0, 0, 0); // next local midnight
-
-//     const timeUntilMidnight = midnight.getTime() - now.getTime();
-
-//     setTimeout(() => {
-//       console.log("🌅 New day — resetting intake");
-
-//       loadTodayIntake();
-//       setCurrentIntake(0);
-//       setWaterLevel(0);
-
-//       // ✅ schedule again for next day
-//       scheduleMidnightReset();
-
-//     }, timeUntilMidnight);
-//   };
-
-//   scheduleMidnightReset();
-// }, []);
 
   useEffect(() => {
     setWaterLevel(Math.min((currentIntake / goal) * 100, 100));
-  }, [currentIntake]);
+  }, [currentIntake, goal]);
 
-  /* ── Load today's intake from Appwrite ────────────────────────── */
-  // const loadTodayIntake = async () => {
-  //   try {
-  //     const user  = await account.get();
-  //     const today = new Date().toISOString().split('T')[0];
-  //     const res   = await databases.listDocuments(DATABASE_ID, COLLECTIONS.hydration);
-  //     const todayDocs = res.documents.filter(d =>
-  //       d.userID === user.$id && d.date === today
-  //     );
-  //     const total = todayDocs.reduce((sum, d) => sum + (d.amountL || 0), 0);
-  //     setCurrentIntake(parseFloat(total.toFixed(2)));
-  //     setTimeout(() => setWaterLevel(Math.min((total / goal) * 100, 100)), 300);
-  //   } catch (err) {
-  //     console.error('❌ Load hydration error:', err);
-  //   }
-  // };
-  const loadTodayIntake = async () => {
+  // History must remain available even if location is denied or the weather service is slow.
+const loadTodayIntake = async () => {
   try {
     const user = await account.get();
 
     const today = new Date().toLocaleDateString('en-CA');
 
-    // const startOfWeek = getStartOfWeek(now);
-    // const endOfWeek = getEndOfWeek(startOfWeek);
-
-    // ✅ 1. Get user profile FIRST
-    const userProfile = await getUserProfile();
-
-    // ✅ 2. Get weather data
-    const location = await getLocation();
-    const weatherData = await fetchWeather(location.lat, location.lon);
-
-    setWeather(weatherData.temperature && weatherData.humidity ? weatherData : { temperature: 30, humidity: 70 });
-
-    const calculatedGoal = calculateHydrationGoal(
-      userProfile,
-      weatherData.temperature, 
-      weatherData.humidity
-    );
-
-  setGoal(calculatedGoal);
-
-    console.log(
-      "Calculated Goal:",
-      calculatedGoal,
-      "Temp:",
-      weatherData.temperature,
-      "Humidity:",
-      weatherData.humidity
-    );
-    console.log(currentIntake, goal, percentage);
-
-    // setGoal(calculatedGoal);
-
-    // console.log(
-    //   "Calculated Goal:",
-    //   calculatedGoal,
-    //   "Temp:",
-    //   weather?.temperature,
-    //   "Humidity:",
-    //   weather?.humidity
-    // );
-
-    // ✅ 2. Get hydration data
     const res = await databases.listDocuments(
       DATABASE_ID,
       COLLECTIONS.hydration,
@@ -175,22 +108,13 @@ const getEndOfWeek = (start: Date) => {
     );
 
     setDocs(res.documents);
-    console.log("Fetched hydration docs:", res.documents.length);
 
-    // ✅ 3. Compute today's intake
     const todayLogs = res.documents.filter(d => d.date === today);
 
     const todayIntake = todayLogs.reduce((sum, d) => sum + (d.amountL || 0), 0);
 
     setCurrentIntake(todayIntake);
-    console.log("Today's total intake (L):", todayIntake);
 
-    if (calculatedGoal > 0) {
-      setWaterLevel(Math.min((todayIntake / calculatedGoal) * 100, 100));
-    }
-    console.log("Computed Intake:", todayIntake);
-    console.log("Computed Goal:", calculatedGoal);
-    console.log("Computed %:", (todayIntake / calculatedGoal) * 100);
     const latestLog = res.documents.reduce<any | null>(
       (latest, doc) => {
         if (!latest) return doc;
@@ -204,16 +128,7 @@ const getEndOfWeek = (start: Date) => {
     setLastLogged(latestLog?.loggedAt || null);
 
 
-    // ✅ 4. Use calculatedGoal (not old goal)
-
-    // ✅ 5. Streak
-    const calculatedStreak = calculateWeeklyStreak(res.documents);
-    setStreak(calculatedStreak);
-
-    // ✅ Debug
-    // console.log("Start:", startOfWeek);
-    // console.log("End:", endOfWeek);
-    console.log("Docs:", res.documents);
+    setStreak(calculateWeeklyStreak(res.documents));
 
   } catch (err) {
     console.error('❌ Load hydration error:', err);
@@ -230,70 +145,27 @@ const getUserProfile = async () => {
 
   return res.documents[0];
 };
-const getLocation = (): Promise<{ lat: number; lon: number }> => {
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude
-        });
-      },
-      (err) => reject(err)
-    );
-  });
-};
-const fetchWeather = async (lat: number, lon: number) => {
+async function localWeather() {
+  if (!navigator.geolocation || navigator.onLine === false) return null;
   try {
-    const res = await fetch(
-      `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=f20e5cf1073cc5d14568da78dfcd9ab7&units=metric`
-    );
-
-    const data = await res.json();
-
-    console.log("Weather API response:", data);
-
-    // ✅ If API fails, DO NOT throw
-    if (data.cod !== 200 || !data.main) {
-      console.warn("Using fallback weather data");
-      return {
-        temperature: 30,
-        humidity: 70,
-      };
-    }
-
-    return {
-      temperature: data.main.feels_like, // ✅ use this instead
-      humidity: data.main.humidity,
-    };
-
-  } catch (err) {
-    console.warn("Weather fetch failed, using fallback");
-
-    return {
-      temperature: 30,
-      humidity: 70,
-    };
+    const { coords } = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        maximumAge: 5 * 60_000, timeout: 5000, enableHighAccuracy: false,
+      });
+    });
+    return queryProvider('weather', {
+      lat: Number(coords.latitude.toFixed(1)),
+      lon: Number(coords.longitude.toFixed(1)),
+    });
+  } catch {
+    return null;
   }
-};
+}
 
-navigator.geolocation.getCurrentPosition(
-  (position) => {
-    const lat = position.coords.latitude;
-    const lon = position.coords.longitude;
-
-    console.log("Lat:", lat, "Lon:", lon);
-
-    fetchWeather(lat, lon);
-  },
-  (error) => {
-    console.error("Location error:", error);
-  }
-);
 const calculateHydrationGoal = (
   user: any,
-  temperature: number,
-  humidity: number
+  temperature = 0,
+  humidity = 0
 ) => {
   const weight = user.weightKg || 60;
   const gender = user.gender || 'female';
@@ -528,7 +400,6 @@ const formatTimeParts = (dateStr: string) => {
 //   return `❄️ Cooler weather today. Don’t forget to stay hydrated!`;
 // };
 
-console.log("Current weather:", weather);
 
   return (
     <>
@@ -667,6 +538,9 @@ console.log("Current weather:", weather);
                     <p style={{ color:'#e0f0ff', fontWeight:700, fontSize:'15px', margin:0 }}>
                       {currentIntake.toFixed(1)}L <span style={{ color:'rgba(180,210,255,0.4)', fontWeight:400 }}>/ {goal}L</span>
                     </p>
+                    <small style={{ color: '#bad7ff', display: 'block', fontSize: '11px' }}>
+                      {weatherAdjusted ? 'Weather-adjusted goal' : 'Goal without weather adjustment'}
+                    </small>
                   </div>
                   <div style={{ textAlign:'right' }}>
                     <span style={{ color:'#60a5fa', fontWeight:800, fontSize:'22px' }}>{percentage.toFixed(0)}%</span>

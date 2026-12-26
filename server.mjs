@@ -1,3 +1,4 @@
+import { serveProvider } from './server/providers.mjs';
 import { createServer } from 'node:http';
 import handler from 'serve-handler';
 
@@ -12,5 +13,8 @@ const options = {
   rewrites: [{ source: '**', destination: '/index.html' }],
 };
 
-createServer((request, response) => handler(request, response, request.url?.startsWith('/models/') ? models : options))
+createServer((request, response) =>
+  request.url === '/api/weather' || request.url === '/api/foods'
+    ? serveProvider(request, response)
+    : handler(request, response, request.url?.startsWith('/models/') ? models : options))
   .listen(port, '0.0.0.0', () => console.log(`Serving app on port ${port}`));

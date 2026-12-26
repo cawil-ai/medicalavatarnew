@@ -1018,7 +1018,6 @@ export function CaloriesPage() {
                   placeholder="e.g. Homemade, restaurant, post-workout..."
                   value={newMeal.note}
                   onChange={e => setNewMeal({ ...newMeal, note: e.target.value })}
-                  onFocus={() => setShowDropdown(false)}
                 />
               </div>
 

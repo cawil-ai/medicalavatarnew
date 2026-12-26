@@ -1,3 +1,4 @@
+import { queryProvider } from './provider';
 import Papa from 'papaparse';
 
 export interface FoodItem {
@@ -12,7 +13,10 @@ export interface FoodItem {
   defaultPieceWeight?: number;
 }
 
-const USDA_API_KEY = 'ZmQP69i0RlMRhocXcQsmoGCGdzdylkB1VhWO98bN';
+// Include the local catalogs at build time so the first search can run offline.
+const catalogs = import.meta.glob<string>('../../public/datasets/*.csv', {
+  eager: true, query: '?raw', import: 'default',
+});
 
 let localCSVDataCache: FoodItem[] | null = null;
 
@@ -20,22 +24,13 @@ let localCSVDataCache: FoodItem[] | null = null;
 async function loadAndCacheCSVs(): Promise<FoodItem[]> {
   if (localCSVDataCache) return localCSVDataCache;
 
-  const files = [
-    '/datasets/FOOD-DATA-GROUP1.csv',
-    '/datasets/FOOD-DATA-GROUP2.csv',
-    '/datasets/FOOD-DATA-GROUP3.csv',
-    '/datasets/FOOD-DATA-GROUP4.csv',
-    '/datasets/FOOD-DATA-GROUP5.csv'
-  ];
+  const files = Object.keys(catalogs).filter(file => file.includes('FOOD-DATA-GROUP'));
 
   const allItems: FoodItem[] = [];
 
   for (const file of files) {
     try {
-      const response = await fetch(file);
-      if (!response.ok) continue;
-
-      const text = await response.text();
+      const text = catalogs[file];
       const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
 
       for (const row of parsed.data as any[]) {
@@ -80,11 +75,8 @@ async function searchLocalCSV(query: string): Promise<FoodItem[]> {
 // 2. Search USDA API
 async function searchUSDA(query: string): Promise<FoodItem[]> {
   try {
-    const res = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(query)}&api_key=${USDA_API_KEY}&pageSize=10`);
-    if (!res.ok) return [];
-
-    const data = await res.json();
-    if (!data.foods) return [];
+    const data = await queryProvider('foods', { query });
+    if (!Array.isArray(data?.foods)) return [];
 
     return data.foods.map((f: any) => {
       // Find the Energy nutrient (ID 1008 is Energy in kcal)
@@ -135,9 +127,8 @@ let dostCache: FoodItem[] | null = null;
 async function searchDOST(query: string): Promise<FoodItem[]> {
   try {
     if (!dostCache) {
-      const res = await fetch('/datasets/DOST-FOODS.csv');
-      if (res.ok) {
-        const text = await res.text();
+      const text = catalogs['../../public/datasets/DOST-FOODS.csv'];
+      if (text) {
         const parsed = Papa.parse(text, { header: true, skipEmptyLines: true });
 
         dostCache = [];
