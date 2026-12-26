@@ -6,7 +6,7 @@ import { ChatPanel } from '../components/ChatPanel';
 import { toast } from 'sonner';
 import { useResponsive } from '../hooks/useResponsive';
 import { useUserProfile } from '../../context/UserProfileContext';
-import { getCurrentUserId, LOCAL_MODE } from '../../lib/appwrite';
+import { getCurrentUserId } from '../../lib/appwrite';
 import {
   saveHeartLog, updateHeartLog, deleteHeartLog, getRecentHeartLogs, getLatestReading, docToReading,
 } from '../../services/heartService';
@@ -16,7 +16,6 @@ import {
 } from '../../services/cardioIntelligence';
 import type { CardioMetrics, CardioReading } from '../../services/cardioIntelligence';
 import { buildHeartChatResponses } from './heartChat';
-import { useStravaHeart } from '../hooks/useStravaHeart';
 import { RiskScoreCard } from '../components/cardio/RiskScoreCard';
 import { AIHealthSummaryCard } from '../components/cardio/AIHealthSummaryCard';
 import { TrendAnalysisCard } from '../components/cardio/TrendAnalysisCard';
@@ -80,7 +79,6 @@ export function HeartPage() {
   const [saving, setSaving]     = useState(false);
   const [mounted, setMounted]   = useState(false);
 
-  const wearable = useStravaHeart();
 
   /* ── Derived intelligence (real data → explainable engine) ─────── */
   const metrics = reading ?? EMPTY;
@@ -201,35 +199,6 @@ export function HeartPage() {
     }
   };
 
-  const handleWearableSync = async () => {
-    try {
-      const samples = await wearable.sync();
-      if (samples && samples.length > 0) {
-        const userId = await getCurrentUserId();
-        
-        // Loop and save each synced activity as a cardiovascular log
-        for (const sample of samples) {
-          const durationStr = sample.elapsedMin ? ` (${sample.elapsedMin} min)` : '';
-          await saveHeartLog(userId, {
-            bpm: sample.avgHr,
-            zone: hrZone(sample.avgHr),
-            ts: sample.start,
-            activity: `${sample.sport}: ${sample.name}${durationStr}`,
-            notes: `Synced from wearable. Max HR: ${sample.maxHr} bpm.`
-          });
-        }
-        
-        toast.success(`Wearable synced! Saved ${samples.length} activities to logs.`);
-        await loadData();
-      } else {
-        toast.info('Synced wearable, but no new heart rate activities were found.');
-      }
-    } catch (err) {
-      console.error('❌ Sync save error:', err);
-      toast.error('Wearable synced, but failed to save logs.');
-    }
-  };
-
   /* ── Live, explainable chat responses ──────────────────────────── */
   const pulseAlert = alerts.find(a => a.id.startsWith('hr-'));
   const pulseText = pulseAlert?.message ?? (metrics.bpm
@@ -278,20 +247,6 @@ export function HeartPage() {
               <p style={{ color: 'rgba(180,210,255,0.5)', fontSize: '13px', margin: '2px 0 0' }}>Logged readings · resting pulse checks</p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              {!LOCAL_MODE && <button
-                disabled={wearable.loading} onClick={handleWearableSync}
-                title={wearable.error ?? 'Sync heart rate from Strava'}
-                style={{ display: 'flex', alignItems: 'center', gap: '7px', padding: '7px 13px', borderRadius: '20px', fontSize: '12px', fontWeight: 700, cursor: 'pointer',
-                  background: wearable.isConnected ? 'rgba(34,197,94,0.15)' : 'rgba(255,255,255,0.05)',
-                  border: `1px solid ${wearable.isConnected ? 'rgba(34,197,94,0.45)' : 'rgba(100,180,255,0.2)'}`,
-                  color: wearable.isConnected ? '#22c55e' : 'rgba(180,210,255,0.7)' }}>
-                <span>⌚</span>
-                {wearable.loading ? 'Syncing…'
-                  : wearable.isConnected && wearable.avgHr > 0 ? `Avg ${wearable.avgHr} · Max ${wearable.maxHr} bpm`
-                  : wearable.isConnected ? 'Wearable · no HR today'
-                  : 'Sync Wearable'}
-              </button>}
-
               <div style={{ padding: '6px 14px', borderRadius: '20px', fontSize: '12px', fontWeight: 700, background: `${zoneColor}22`, border: `1px solid ${zoneColor}55`, color: zoneColor, letterSpacing: '0.05em', textTransform: 'uppercase', transition: 'all 0.5s' }}>
                 {zone}
               </div>
