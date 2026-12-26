@@ -1,3 +1,4 @@
+import { activityPush } from './server/activityPush.mjs';
 import { serveProvider } from './server/providers.mjs';
 import { createServer } from 'node:http';
 import handler from 'serve-handler';
@@ -14,6 +15,7 @@ const options = {
 };
 
 createServer((request, response) =>
+  request.url === '/api/activity-push' ? activityPush(request, response) :
   request.url === '/api/weather' || request.url === '/api/foods'
     ? serveProvider(request, response)
     : handler(request, response, request.url?.startsWith('/models/') ? models : options))

@@ -1,0 +1,9 @@
+{
+  "name": "AiVA Health Monitor",
+  "short_name": "AiVA",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071128",
+  "theme_color": "#071128",
+  "icons": [{ "src": "/assets/AIVA.png", "sizes": "512x512", "type": "image/png" }]
+}

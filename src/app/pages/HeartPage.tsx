@@ -1,3 +1,5 @@
+import { activeReading } from '../../services/activityReminder.mjs';
+import { ActivityReminderSwitch, useActivityReminder } from '../components/ActivityReminder';
 import { PulseCheck } from '../components/cardio/PulseCheck';
 import { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import { useNavigate } from 'react-router';
@@ -68,6 +70,7 @@ const ALERT_STYLE = {
 export function HeartPage() {
   const navigate = useNavigate();
   const { isMobile, isTablet } = useResponsive();
+  const remind = useActivityReminder();
   const { profile, addNotification } = useUserProfile();
 
   const [reading, setReading]   = useState<CardioReading | null>(null);
@@ -163,6 +166,7 @@ export function HeartPage() {
       } else {
         await saveHeartLog(userId, payload);
         toast.success('Reading logged!');
+        if (activeReading(data.activity)) remind();
       }
       closeLog();
       const checked = {
@@ -252,6 +256,7 @@ export function HeartPage() {
               </div>
               <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 8px #22c55e', animation: 'ringPulse 1.5s ease-out infinite' }} />
 
+              <ActivityReminderSwitch />
               <button disabled={!complete} title={complete ? undefined : "Requires an adult profile and a complete resting reading"} className="report-btn" onClick={() => setShowReport(true)}
                 style={{ background: 'linear-gradient(135deg,#6366f1,#0ea5e9)', border: 'none', borderRadius: '12px', padding: '10px 18px', color: '#fff', fontWeight: 700, fontSize: '13px', cursor: 'pointer', boxShadow: '0 4px 16px rgba(99,102,241,0.3)', transition: 'all .2s' }}>
                 Weekly Report

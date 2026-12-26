@@ -1,3 +1,4 @@
+import { ActivityReminderSwitch, useActivityReminder } from '../components/ActivityReminder';
 import { useState, useEffect, useRef, memo } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import {
@@ -204,6 +205,9 @@ function useStepCounter() {
    STEPS PAGE
 ══════════════════════════════════════════════════════════════════ */
 export function StepsPage() {
+  const remind = useActivityReminder();
+  const [mode, setMode] = useState('Walking');
+  const sessionStart = useRef<number | null>(null);
   const [showLogModal,  setShowLogModal]  = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [mounted,       setMounted]       = useState(false);
@@ -261,6 +265,19 @@ const hourlyDurationHours = hourlyDuration.map(min =>
 
   // ── Sensor step counter ───────────────────────────────────────────
   const { steps: sensorSteps, isTracking, error: sensorError, supported: sensorSupported, gyroAvailable, startTracking, stopTracking, resetSteps } = useStepCounter();
+  useEffect(() => {
+    if (!isTracking) {
+      sessionStart.current = null;
+      return;
+    }
+    if (sessionStart.current === null) sessionStart.current = sensorSteps;
+    // A deliberate run/workout start counts immediately. Wait for motion on a walk.
+    if (sessionStart.current >= 0 && (mode !== 'Walking' || sensorSteps - sessionStart.current >= 5)) {
+      sessionStart.current = -1;
+      remind();
+    }
+  }, [isTracking, sensorSteps, mode, remind]);
+
   const getBurnGoalFromCalories = (recommendedCalories: number) => {
   // ✅ 20–25% deficit is ideal for fat loss
   const burnGoal = Math.round(recommendedCalories * 0.22);
@@ -390,6 +407,7 @@ const [streak, setStreak] = useState(0);
       });
       setCurrentSteps(p => p + steps);
       toast.success('Steps logged!');
+      if (steps > 0) remind();
       setShowLogModal(false);
       setLogData({ steps: '', activity: 'walking', duration: '', notes: '' });
     } catch (err) { console.error('❌ Save steps error:', err); toast.error('Failed to save steps.'); }
@@ -732,6 +750,14 @@ useEffect(() => {
                     <p style={{ color: '#fbbf24', fontSize: '12px', margin: 0 }}>⚠️ Motion sensors not available. Use the manual Log Steps button.</p>
                   </div>
                 )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+                  <select aria-label="Activity mode" value={mode} disabled={isTracking}
+                    onChange={e => setMode(e.target.value)}
+                    style={{ padding: '10px', color: '#e3f2ff', background: '#10203c', borderRadius: 12, border: '1px solid #456487' }}>
+                    {['Walking', 'Running', 'Exercise'].map(item => <option key={item}>{item}</option>)}
+                  </select>
+                  <ActivityReminderSwitch />
+                </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
                   {!isTracking ? (
                     <button onClick={startTracking} disabled={!sensorSupported} style={{ flex: 1, padding: '13px', borderRadius: '12px', border: 'none', cursor: sensorSupported ? 'pointer' : 'not-allowed', background: sensorSupported ? 'linear-gradient(135deg,#22c55e,#16a34a)' : 'rgba(255,255,255,0.05)', color: sensorSupported ? '#fff' : 'rgba(180,210,255,0.3)', fontWeight: 700, fontSize: '14px', boxShadow: sensorSupported ? '0 4px 18px rgba(34,197,94,0.4)' : 'none', transition: 'all 0.2s' }}>
